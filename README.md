@@ -1,56 +1,52 @@
-# 🧠 Belge Beyni
+# 🧠 İkinci Beyin (Belge Beyni)
 
-PDF / PowerPoint / Word belgelerini **özetle** ve bir klasördeki **tüm belgelere soru sor** (RAG).
-Sohbet için **OpenRouter** (ücretsiz), embedding için **yerel model** (chromadb MiniLM — sınırsız, API yok).
+Kişisel belgelerin üzerine kurulu, **hafızalı bir RAG sistemi.**
+**Belge ekle → damıtılır → kalıcı hafızaya kaydedilir → günler sonra hepsine soru sor.**
 
-## Ne var
-- `extract.py` — PDF/PPTX/DOCX metin çıkarma (PPT konuşmacı notları dahil)
-- `summarize.py` — tek belgeyi yapılandırılmış özete çevirir → `<isim>.ozet.md`
-- `rag.py` — bir klasörü indeksle + hepsine soru sor
-- `app.py` — Streamlit web arayüzü (tıkla-kullan)
-- `belge_beyni_colab.ipynb` — Google Colab (sıfır kurulum)
+> Mimari: **damıtma (kalite) = LLM · hafıza (kalıcılık) = notlar klasörü + vektör DB · erişim = RAG.**
+> Koca kitap yerine **damıtılmış özetler** üzerinde arama yapılır → daha isabetli, ücretsiz model bile bozmaz.
 
-## API anahtarı (bir kez — sen kur, kimseyle paylaşma)
-1. Ücretsiz OpenRouter anahtarı al: https://openrouter.ai/keys
-2. Windows'ta ayarla:
-   ```
-   setx OPENROUTER_API_KEY "kendi-anahtarin"
-   ```
-3. Terminali **kapat, yeniden aç** (setx yeni pencerede geçerli olur).
+## Parçalar
+- `beyin.py` — **ana modül.** `ekle` (damıt+kaydet+indeksle), `sor` (RAG), `liste`
+- `extract.py` — PDF/PPTX/DOCX metin çıkarma
+- `summarize.py` — OpenRouter ile özet + **otomatik yedek model** (429'da çalışan modele geçer)
+- `rag.py` — ham belgeler üzerinde RAG (alternatif; ana akış `beyin.py`)
+- `app.py` — Streamlit arayüzü (Belge Ekle + Beynime Sor + hafıza listesi)
+- `belge_beyni_colab.ipynb` — tek-belge özeti için Colab (kurulumsuz)
 
-Model varsayılanı: `meta-llama/llama-3.3-70b-instruct:free` (ücretsiz, çok dilli).
-Değiştirmek istersen: `setx LLM_MODEL "baska/model:free"` — güncel liste: https://openrouter.ai/models?q=free
-
-## Kurulum
+## Nasıl çalışır (akış)
 ```
-python -m pip install -r requirements.txt
+ekle(dosya):  metni çıkar → ÖZETLE → ikinci_beyin/<ad>.ozet.md yaz → özeti vektör DB'ye indeksle
+sor(soru):    ilgili özet parçalarını getir → LLM ile cevap üret (kaynak göstererek)
+```
+Notlar `ikinci_beyin/` klasöründe, indeks `beyin_db/` içinde **kalıcı** durur. Günler sonra dönersen hepsi yerinde.
+
+## Kurulum (bir kez)
+1. Ücretsiz OpenRouter anahtarı: https://openrouter.ai/keys
+2. `setx OPENROUTER_API_KEY "kendi-anahtarin"` → terminali kapat-aç
+3. `python -m pip install -r requirements.txt`
+
+## Kullanım — terminal
+```
+python beyin.py ekle "C:\yol\kitap.pdf"        # bir belge ekle (damıt+kaydet+indeksle)
+python beyin.py ekle-klasor "C:\Kitaplarim"    # bir klasördeki hepsini ekle
+python beyin.py sor "sınır koyma nasıl geçiyor?"  # hafızaya sor
+python beyin.py liste                          # kayıtlı notlar
 ```
 
-## Kullanım A — terminal
-```
-python summarize.py "C:\yol\belge.pdf"
-python rag.py index "C:\Belgelerim"
-python rag.py ask "sorum..."
-```
-
-## Kullanım B — Streamlit (tıkla-kullan)
+## Kullanım — Streamlit (tıkla-kullan)
 ```
 streamlit run app.py
 ```
-İki sekme: **Tek Belge Özeti** (sürükle-bırak) ve **Klasör Beyni (RAG)**.
-Deploy: Streamlit Community Cloud → Secrets'e `OPENROUTER_API_KEY` ekle (portföy için ideal).
-Not: bulutta RAG'in "klasör yolu" seçeneği çalışmaz (sunucu senin C:\ klasörünü göremez); bulutta tek-belge özeti sekmesini kullan.
+Sol panelde hafızandaki notlar; **Belge Ekle** sekmesinden ekle, **Beynime Sor** sekmesinden sor.
+Deploy edilebilir (portföy) — ama **kalıcılık yereldedir**; Streamlit Cloud diski her reboot'ta sıfırlanır (bulutta demo gibi çalışır).
 
-## Kullanım C — Google Colab (kurulum yok)
-`belge_beyni_colab.ipynb`'yi https://colab.research.google.com → File → Upload notebook ile aç,
-hücreleri sırayla çalıştır: paket kur → anahtar gir → beyni yükle → dosya seç.
+## Model / güvenilirlik notu
+Ücretsiz modeller ara sıra 429 verir; kod canlı ücretsiz listeden **çalışan ilk modele otomatik geçer.**
+Belirli model: `setx LLM_MODEL "saglayici/model:free"`. Tutarlı kalite için OpenRouter'a birkaç $ kredi (paralı `gpt-4o-mini`/`gemini-flash` kuruşlar) en garantisi.
 
-## Notlar
-- İlk RAG çalıştırmasında yerel embedding modeli (~80MB) bir kez iner, sonra çevrimdışı çalışır.
-- OpenRouter ücretsiz katman: günde ~50 istek (özet/soru için fazlasıyla yeter). Model "not found" derse LLM_MODEL'i güncel bir `:free` modelle değiştir.
-- Anahtarını asla koda yazma / paylaşma.
+## Bu AI'da ne demek?
+**RAG (Retrieval-Augmented Generation)** + **vektör arama (embeddings)** + **LLM'e uzun-dönem hafıza** = "second brain / kişisel bilgi tabanı".
+Portföy cümlesi: *"İkinci Beyin — RAG-based personal knowledge assistant (Python, embeddings, ChromaDB, OpenRouter, Streamlit, deployed)."*
 
-## Otomatik yedek model (429 cozumu)
-Ucretsiz modeller ara sira "429 rate-limit" verir. Kod bunu bekler: canli ucretsiz
-model listesini ceker ve **calisan ilk modele otomatik gecer** (max_retries=0). Yani
-takilmaz. Belirli bir model dayatmak istersen `setx LLM_MODEL "saglayici/model:free"`.
+## Anahtarını asla koda yazma / paylaşma.

@@ -1,84 +1,80 @@
-"""Belge Beyni — Streamlit web arayuzu.
-Calistir:  streamlit run app.py
-Gerekli:   OPENROUTER_API_KEY ortam degiskeni ayarli olmali.
+"""Ikinci Beyin — Streamlit arayuzu.
+Belge ekle -> damitilir + hafizaya kaydedilir -> gunler sonra hepsine soru sor.
+Calistir: streamlit run app.py   (Gerekli: OPENROUTER_API_KEY)
+Not: Kalicilik YERELDE gecerlidir; Streamlit Cloud'da disk her yeniden baslatmada sifirlanir (demo).
 """
 import os, tempfile
 import streamlit as st
 
-from extract import extract_text
-from summarize import summarize
-import rag
-
-st.set_page_config(page_title="Belge Beyni", page_icon="🧠", layout="wide")
-st.title("🧠 Belge Beyni")
-st.caption("PDF / PowerPoint / Word belgelerini ozetle veya bir klasoru 'beyne' cevirip soru sor.")
-
-# Streamlit Cloud'da Secrets -> ortam degiskeni (yerelde etkisi yok)
+# Streamlit Cloud: Secrets -> ortam degiskeni
 try:
     if "OPENROUTER_API_KEY" in st.secrets:
         os.environ["OPENROUTER_API_KEY"] = st.secrets["OPENROUTER_API_KEY"]
 except Exception:
     pass
 
-# --- API anahtari kontrolu ---
+from extract import extract_text
+import beyin
+
+st.set_page_config(page_title="Ikinci Beyin", page_icon="🧠", layout="wide")
+st.title("🧠 Ikinci Beyin")
+st.caption("Belge ekle → damıtılır + hafızaya kaydedilir → günler sonra hepsine soru sor.")
+
 if not os.environ.get("OPENROUTER_API_KEY"):
     st.error(
         "OPENROUTER_API_KEY ayarli degil.\n\n"
-        "Terminalde `setx OPENROUTER_API_KEY \"kendi-anahtarin\"` yap, "
-        "sonra terminali kapatip acarak uygulamayi yeniden baslat.\n\n"
+        "Yerelde: `setx OPENROUTER_API_KEY \"anahtarin\"` (sonra terminali kapat-ac).\n"
+        "Streamlit Cloud'da: Settings → Secrets.\n\n"
         "Ucretsiz anahtar: https://openrouter.ai/keys"
     )
     st.stop()
 
-tab1, tab2 = st.tabs(["📄 Tek Belge Ozeti", "🗂️ Klasor Beyni (RAG)"])
+with st.sidebar:
+    st.header("📚 Hafıza")
+    notlar = beyin.liste()
+    st.metric("Kayıtlı not", len(notlar))
+    for n in notlar:
+        st.write("• " + n.replace(".ozet.md", ""))
+    st.caption("Notlar `ikinci_beyin/` klasörüne yazılır (yerelde kalıcı).")
 
-# ================= TAB 1: tek belge ozeti =================
+tab1, tab2 = st.tabs(["📥 Belge Ekle", "🧠 Beynime Sor"])
+
+# ---- Belge ekle: damit + kaydet + indeksle ----
 with tab1:
-    st.subheader("Bir belge yukle, yapilandirilmis ozet al")
+    st.subheader("Bir belge ekle — damıtılıp hafızaya kaydedilsin")
     up = st.file_uploader("PDF, PPTX veya DOCX", type=["pdf", "pptx", "docx"])
-    if up is not None and st.button("Ozetle", type="primary", key="btn_sum"):
+    if up is not None and st.button("Ekle ve damıt", type="primary"):
         suffix = os.path.splitext(up.name)[1]
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(up.getbuffer())
-            tmp_path = tmp.name
+            tmp.write(up.getbuffer()); tmp_path = tmp.name
+        # gercek ad ile kaydetmek icin gecici dosyayi orijinal isimle kopyala
+        real_path = os.path.join(tempfile.gettempdir(), up.name)
+        os.replace(tmp_path, real_path)
         try:
-            with st.spinner("Metin cikariliyor + ozetleniyor..."):
-                text = extract_text(tmp_path)
-                note = summarize(text)
-            st.markdown(note)
-            st.download_button(
-                "⬇️ Ozeti indir (.md)",
-                data=f"# Ozet: {up.name}\n\n{note}\n",
-                file_name=os.path.splitext(up.name)[0] + ".ozet.md",
-                mime="text/markdown",
-            )
+            with st.spinner("Damıtılıyor + hafızaya işleniyor..."):
+                ozet, notyol = beyin.ekle(real_path)
+            st.success(f"Hafızaya eklendi: {os.path.basename(notyol)}")
+            st.markdown(ozet)
+            st.download_button("⬇️ Özeti indir (.md)",
+                               data=f"# {up.name}\n\n{ozet}\n",
+                               file_name=os.path.splitext(up.name)[0] + ".ozet.md",
+                               mime="text/markdown")
         except Exception as e:
             st.error(f"Hata: {e}")
         finally:
-            os.unlink(tmp_path)
+            if os.path.exists(real_path): os.unlink(real_path)
 
-# ================= TAB 2: klasor RAG =================
+# ---- Beynime sor: tum notlar uzerinde RAG ----
 with tab2:
-    st.subheader("Bir klasordeki tum belgeleri indeksle, hepsine soru sor")
-    folder = st.text_input("Klasor yolu", placeholder=r"C:\Users\Alier\Belgelerim")
-    if folder and st.button("Klasoru indeksle", key="btn_idx"):
-        if not os.path.isdir(folder):
-            st.error("Klasor bulunamadi. Yolu kontrol et.")
-        else:
-            with st.spinner("Belgeler indeksleniyor (ilk seferde biraz surer)..."):
-                try:
-                    rag.index(folder)
-                    st.success("Indeks hazir. Asagidan soru sorabilirsin.")
-                except Exception as e:
-                    st.error(f"Indeksleme hatasi: {e}")
-
-    st.divider()
-    q = st.text_input("Soru sor", placeholder="Or: Sinir konusu belgelerde nasil geciyor?")
-    if q and st.button("Sor", type="primary", key="btn_ask"):
-        with st.spinner("Araniyor..."):
+    st.subheader("Hafızandaki tüm belgelere sor")
+    if not beyin.liste():
+        st.info("Henüz not yok. Önce 'Belge Ekle' sekmesinden bir şeyler ekle.")
+    q = st.text_input("Sorunu yaz", placeholder="Ör: Sınır koyma konusu notlarımda nasıl geçiyor?")
+    if q and st.button("Sor", type="primary"):
+        with st.spinner("Hafıza taranıyor..."):
             try:
-                ans, srcs = rag.ask(q)
-                st.markdown(ans)
-                st.caption(f"Kaynaklar: {srcs}")
+                cev, kay = beyin.sor(q)
+                st.markdown(cev)
+                st.caption("Kaynaklar: " + kay)
             except Exception as e:
-                st.error(f"Once bir klasor indeksle. ({e})")
+                st.error(f"Önce belge ekle. ({e})")

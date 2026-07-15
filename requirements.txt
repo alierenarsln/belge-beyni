@@ -1,0 +1,7 @@
+pypdf
+python-pptx
+python-docx
+openai
+chromadb
+streamlit
+requests
